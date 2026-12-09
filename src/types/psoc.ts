@@ -11,6 +11,13 @@ export interface BackendInfo {
   binaryPath?: string;
 }
 
+export interface FirmwareImageSegment {
+  name: string;
+  offset: number;
+  sizeBytes: number;
+  base64: string;
+}
+
 export interface BuildResponse {
   success: boolean;
   backend: BuildBackendId;
@@ -31,6 +38,7 @@ export interface BuildResponse {
     sramUsedBytes: number;
     compiledFiles: number;
   };
+  firmwareImages?: FirmwareImageSegment[];
 }
 
 export type SignalDomain = 'digital' | 'analog' | 'comms' | 'interrupt' | 'offchip';

@@ -88,9 +88,9 @@ export const TopBar: React.FC<TopBarProps> = ({
       : 'Build (C++ SDK)';
 
   return (
-    <header className="h-[52px] bg-white border-b border-[#E2E8F0] px-4 flex items-center justify-between gap-3 shrink-0 z-30 select-none">
+    <header className="h-[52px] bg-white border-b border-[#E2E8F0] px-3.5 flex items-center justify-between gap-2.5 shrink-0 z-30 select-none">
       {/* Left Zone: Logo + Title + Project Breadcrumb */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-md bg-slate-900 flex items-center justify-center text-white shadow-xs">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -104,9 +104,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </div>
 
-        <span className="text-slate-300 text-sm hidden md:inline">/</span>
+        <span className="text-slate-300 text-sm hidden md:inline shrink-0">/</span>
 
-        <div className="hidden md:flex items-center gap-1.5 text-[12px] text-slate-600 min-w-0">
+        <div className="hidden md:flex items-center gap-1 text-[12px] text-slate-600 min-w-0 overflow-hidden">
           {editingName ? (
             <input
               autoFocus
@@ -128,7 +128,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               onClick={() => setEditingName(true)}
               title="Click to rename project"
-              className="font-medium text-slate-700 hover:text-slate-900 truncate max-w-[128px] cursor-pointer"
+              className="font-medium text-slate-700 hover:text-slate-900 truncate max-w-[140px] cursor-pointer"
             >
               {projectName}
             </button>
@@ -136,15 +136,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={onOpenExamples}
             title="Switch Example Template"
-            className="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer"
+            className="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer shrink-0"
           >
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
-          <span className="text-slate-300 hidden xl:inline">/</span>
-          <span className="font-mono text-slate-500 whitespace-nowrap hidden xl:inline">
+          <span className="text-slate-300 hidden 2xl:inline shrink-0">/</span>
+          <span className="font-mono text-slate-500 whitespace-nowrap hidden 2xl:inline shrink-0">
             TopDesign.cysch
           </span>
-          <span className="ml-1 hidden 2xl:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-full whitespace-nowrap">
+          <span className="ml-1 hidden 2xl:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
             <Check className="w-3 h-3" />
             Saved
           </span>

@@ -839,11 +839,39 @@ async function startServer() {
             ['run', '--environment', targetMcu],
             { cwd: tmpBase, timeout: 120000 }
           );
+          const firmwareImages: {
+            name: string;
+            offset: number;
+            sizeBytes: number;
+            base64: string;
+          }[] = [];
+          const pioOutDir = path.join(tmpBase, '.pio', 'build', targetMcu);
+          const bootOffset = targetMcu === 'esp32' ? 0x1000 : 0x0;
+          const pioCandidates: { file: string; offset: number }[] = [
+            { file: 'bootloader.bin', offset: bootOffset },
+            { file: 'partitions.bin', offset: 0x8000 },
+            { file: 'firmware.bin', offset: 0x10000 },
+          ];
+          for (const c of pioCandidates) {
+            const p = path.join(pioOutDir, c.file);
+            try {
+              const buf = await fs.readFile(p);
+              firmwareImages.push({
+                name: c.file,
+                offset: c.offset,
+                sizeBytes: buf.byteLength,
+                base64: buf.toString('base64'),
+              });
+            } catch {
+              // skip missing segment
+            }
+          }
+
           const logs = [
             `pio run --environment ${targetMcu}`,
             ...stdout.trim().split('\n'),
             ...(stderr.trim() ? stderr.trim().split('\n') : []),
-            'Build Succeeded',
+            `Build Succeeded (${firmwareImages.length} flashable .bin segment(s))`,
           ];
           res.json({
             success: true,
@@ -851,6 +879,7 @@ async function startServer() {
             durationMs: Date.now() - t0,
             logs,
             diagnostics: [],
+            firmwareImages,
           });
           return;
         } catch (err) {
@@ -893,6 +922,44 @@ async function startServer() {
             ['build'],
             { cwd: tmpBase, timeout: 120000 }
           );
+          const firmwareImages: {
+            name: string;
+            offset: number;
+            sizeBytes: number;
+            base64: string;
+          }[] = [];
+          const buildDir = path.join(tmpBase, 'build');
+          const idfCandidates: { rel: string; name: string; offset: number }[] = [
+            {
+              rel: path.join('bootloader', 'bootloader.bin'),
+              name: 'bootloader.bin',
+              offset: targetMcu === 'esp32' ? 0x1000 : 0x0,
+            },
+            {
+              rel: path.join('partition_table', 'partition-table.bin'),
+              name: 'partitions.bin',
+              offset: 0x8000,
+            },
+            {
+              rel: `${projectName}.bin`,
+              name: 'firmware.bin',
+              offset: 0x10000,
+            },
+          ];
+          for (const c of idfCandidates) {
+            try {
+              const buf = await fs.readFile(path.join(buildDir, c.rel));
+              firmwareImages.push({
+                name: c.name,
+                offset: c.offset,
+                sizeBytes: buf.byteLength,
+                base64: buf.toString('base64'),
+              });
+            } catch {
+              // ignore missing image
+            }
+          }
+
           res.json({
             success: true,
             backend,
@@ -901,9 +968,10 @@ async function startServer() {
               'idf.py build',
               ...stdout.trim().split('\n'),
               ...(stderr.trim() ? stderr.trim().split('\n') : []),
-              'Build Succeeded',
+              `Build Succeeded (${firmwareImages.length} flashable .bin segment(s))`,
             ],
             diagnostics: [],
+            firmwareImages,
           });
           return;
         } catch (err) {

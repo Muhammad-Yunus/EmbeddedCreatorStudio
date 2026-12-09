@@ -189,6 +189,38 @@ export function runElectricalDrc(
         });
       }
     }
+    // Validate peripheral-level pinMap overrides (UART/SPI/I2C/CAN_TWAI/I2S)
+    if (comp.pinMap) {
+      for (const [portId, mapGpio] of Object.entries(comp.pinMap)) {
+        if (mapGpio === undefined || mapGpio === null) continue;
+        const list = gpioUsers.get(mapGpio) ?? [];
+        list.push(comp);
+        gpioUsers.set(mapGpio, list);
+
+        const pDef = getPinDefByGpio(mcuId, mapGpio);
+        if (!pDef) {
+          problems.push({
+            id: `drc_invalid_pinmap_${comp.id}_${portId}`,
+            severity: 'error',
+            componentId: comp.id,
+            instanceName: comp.instanceName,
+            gpio: mapGpio,
+            message: `${comp.instanceName}.${portId} mapped to GPIO${mapGpio}, which does not exist on ${target.label}.`,
+            suggestion: `Reassign ${comp.instanceName}.${portId} to a valid GPIO.`,
+          });
+        } else if (pDef.capabilities.flashPsramConflict) {
+          problems.push({
+            id: `drc_flash_pinmap_${comp.id}_${portId}`,
+            severity: 'error',
+            componentId: comp.id,
+            instanceName: comp.instanceName,
+            gpio: mapGpio,
+            message: `${comp.instanceName}.${portId} on GPIO${mapGpio} conflicts with internal SPI Flash / PSRAM.`,
+            suggestion: `Move ${comp.instanceName}.${portId} to an available GPIO.`,
+          });
+        }
+      }
+    }
   }
 
   // Duplicate GPIO check

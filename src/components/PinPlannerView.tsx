@@ -1,12 +1,14 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
-import { getAvailableGpios, getPinDefByGpio, MCU_TARGETS } from '../data/mcuTargets';
-import { DrcProblem, McuId, SchematicComponent } from '../types/psoc';
+import { getAvailableGpios, MCU_TARGETS } from '../data/mcuTargets';
+import { resolvePinMappings } from '../engine/pinResolver';
+import { DrcProblem, McuId, SchematicComponent, SchematicWire } from '../types/psoc';
 import { ChipPackageSvg } from './ChipPackageSvg';
 
 interface PinPlannerViewProps {
   mcuId: McuId;
   components: SchematicComponent[];
+  wires: SchematicWire[];
   problems: DrcProblem[];
   selectedCompId: string | null;
   onSelectComp: (id: string | null) => void;
@@ -16,14 +18,16 @@ interface PinPlannerViewProps {
 export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
   mcuId,
   components,
+  wires,
   problems,
   selectedCompId,
   onSelectComp,
   onUpdateComp,
 }) => {
   const target = MCU_TARGETS[mcuId];
-  const pinComps = components.filter((c) => c.type === 'Pin');
+  const pinBindings = resolvePinMappings(mcuId, components, wires);
   const availableGpios = getAvailableGpios(mcuId);
+  const selectedComp = components.find((c) => c.id === selectedCompId);
 
   return (
     <div className="flex-1 h-full bg-[#F8FAFC] p-5 overflow-hidden flex gap-5">
@@ -35,7 +39,7 @@ export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
               {target.label} Package View
             </h2>
             <p className="text-[11.5px] text-slate-500">
-              Click any physical pin to highlight its schematic net
+              Click assigned pins to inspect, or click a free pad while selecting a Pin block
             </p>
           </div>
           <span className="font-mono text-[11px] text-slate-500">
@@ -44,14 +48,25 @@ export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
         </div>
 
         <div className="flex-1 flex items-center justify-center p-2">
-          <div className="w-full max-w-[380px]">
+          <div className="w-full max-w-[390px]">
             <ChipPackageSvg
               mcuId={mcuId}
               components={components}
+              wires={wires}
               problems={problems}
               selectedCompId={selectedCompId}
-              onClickPin={(_pin, assigned) => {
-                if (assigned) onSelectComp(assigned.id);
+              onClickPin={(pin, assigned) => {
+                if (assigned) {
+                  onSelectComp(assigned.id);
+                } else if (
+                  pin.gpio !== undefined &&
+                  !pin.capabilities.power &&
+                  !pin.capabilities.flashPsramConflict &&
+                  selectedComp &&
+                  (selectedComp.type === 'Pin' || selectedComp.type === 'DAC')
+                ) {
+                  onUpdateComp(selectedComp.id, { gpio: pin.gpio });
+                }
               }}
               compact={false}
             />
@@ -73,11 +88,11 @@ export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
               I/O Pin Assignment Matrix (.cydwr)
             </h2>
             <p className="text-[11.5px] text-slate-500">
-              Map schematic Pin components to physical ESP32 GPIO Matrix pads
+              Map schematic Pin components & peripheral pads to physical ESP32 GPIO Matrix pads
             </p>
           </div>
           <span className="text-[12px] font-mono text-slate-600 tabular-nums">
-            {pinComps.length} Physical Pins
+            {pinBindings.filter((b) => b.gpio !== undefined).length} / {pinBindings.length} Active Pins
           </span>
         </div>
 
@@ -86,7 +101,7 @@ export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
             <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10">
               <tr className="text-[11px] font-semibold text-slate-500">
                 <th className="py-2.5 px-4">Schematic Pin</th>
-                <th className="py-2.5 px-3">Alias</th>
+                <th className="py-2.5 px-3">Alias / Connected Net</th>
                 <th className="py-2.5 px-3">Mode</th>
                 <th className="py-2.5 px-3">Physical GPIO</th>
                 <th className="py-2.5 px-3">Pkg #</th>
@@ -95,74 +110,110 @@ export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-[12px]">
-              {pinComps.length === 0 ? (
+              {pinBindings.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-500">
                     No physical Pin blocks in this schematic yet. Add a Pin from the Component Catalog.
                   </td>
                 </tr>
               ) : (
-                pinComps.map((comp) => {
-                  const pinDef =
-                    comp.gpio !== undefined
-                      ? getPinDefByGpio(mcuId, comp.gpio)
-                      : undefined;
-                  const pinProbs = problems.filter((p) => p.componentId === comp.id || (comp.gpio !== undefined && p.gpio === comp.gpio));
+                pinBindings.map((binding) => {
+                  const comp = components.find((c) => c.id === binding.compId);
+                  if (!comp) return null;
+                  const pinDef = binding.pinDef;
+                  const pinProbs = problems.filter(
+                    (p) =>
+                      p.componentId === comp.id ||
+                      (binding.gpio !== undefined && p.gpio === binding.gpio)
+                  );
                   const hasErr = pinProbs.some((p) => p.severity === 'error');
                   const hasWarn = pinProbs.some((p) => p.severity === 'warning');
 
                   return (
                     <tr
-                      key={comp.id}
+                      key={binding.key}
                       onClick={() => onSelectComp(comp.id)}
                       className={`hover:bg-slate-50/80 cursor-pointer ${
                         selectedCompId === comp.id ? 'bg-blue-50/50' : ''
                       }`}
                     >
                       <td className="py-2.5 px-4 font-mono font-semibold text-slate-900">
-                        {comp.instanceName}
+                        <div>{binding.instanceName}</div>
+                        {binding.portId && (
+                          <div className="text-[10px] font-normal text-slate-400">
+                            port: .{binding.portId}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3">
-                        <input
-                          type="text"
-                          value={comp.signalAlias ?? ''}
-                          placeholder="-"
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            onUpdateComp(comp.id, { signalAlias: e.target.value })
-                          }
-                          className="w-24 px-2 py-1 rounded border border-slate-200 font-mono text-[11px] bg-white outline-none focus:border-blue-500"
-                        />
+                        {binding.source === 'pin_block' ? (
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              value={comp.signalAlias ?? ''}
+                              placeholder="-"
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                onUpdateComp(comp.id, { signalAlias: e.target.value })
+                              }
+                              className="w-28 px-2 py-1 rounded border border-slate-200 font-mono text-[11px] bg-white outline-none focus:border-blue-500"
+                            />
+                            {binding.connectedPeripherals.length > 0 && (
+                              <div className="font-mono text-[10px] text-slate-400 truncate max-w-[160px]">
+                                → {binding.connectedPeripherals.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {binding.signalName}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {binding.source === 'pin_block' ? (
+                          <select
+                            value={String(comp.params.direction ?? 'Output')}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              onUpdateComp(comp.id, {
+                                params: { ...comp.params, direction: e.target.value },
+                              })
+                            }
+                            className="px-2 py-1 rounded border border-slate-200 text-[11.5px] bg-white outline-none"
+                          >
+                            <option value="Output">Output</option>
+                            <option value="Input">Input</option>
+                            <option value="Analog">Analog</option>
+                            <option value="Bidirectional">Bidirectional</option>
+                          </select>
+                        ) : (
+                          <span className="font-mono text-[11px] text-slate-600">
+                            {binding.direction}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3">
                         <select
-                          value={String(comp.params.direction ?? 'Output')}
+                          value={binding.gpio ?? ''}
                           onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            onUpdateComp(comp.id, {
-                              params: { ...comp.params, direction: e.target.value },
-                            })
-                          }
-                          className="px-2 py-1 rounded border border-slate-200 text-[11.5px] bg-white outline-none"
-                        >
-                          <option value="Output">Output</option>
-                          <option value="Input">Input</option>
-                          <option value="Analog">Analog</option>
-                          <option value="Bidirectional">Bidirectional</option>
-                        </select>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <select
-                          value={comp.gpio ?? ''}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            onUpdateComp(comp.id, {
-                              gpio:
-                                e.target.value === ''
-                                  ? undefined
-                                  : Number(e.target.value),
-                            })
-                          }
+                          onChange={(e) => {
+                            const gVal =
+                              e.target.value === ''
+                                ? undefined
+                                : Number(e.target.value);
+                            if (binding.source === 'comp_pinmap' && binding.portId) {
+                              const nextMap = { ...(comp.pinMap ?? {}) };
+                              if (gVal === undefined) {
+                                delete nextMap[binding.portId];
+                              } else {
+                                nextMap[binding.portId] = gVal;
+                              }
+                              onUpdateComp(comp.id, { pinMap: nextMap });
+                            } else {
+                              onUpdateComp(comp.id, { gpio: gVal });
+                            }
+                          }}
                           className="px-2 py-1 rounded border border-slate-200 font-mono text-[11.5px] bg-white outline-none focus:border-blue-500"
                         >
                           <option value="">Unassigned</option>
@@ -177,19 +228,17 @@ export const PinPlannerView: React.FC<PinPlannerViewProps> = ({
                         {pinDef ? `P${pinDef.packagePin}` : '-'}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
-                        {pinDef ? (
-                          [
-                            pinDef.capabilities.adc,
-                            pinDef.capabilities.touch ? 'Touch' : null,
-                            pinDef.capabilities.rtcWake ? 'RTC' : null,
-                            pinDef.capabilities.strapping ? 'Strapping' : null,
-                            pinDef.capabilities.inputOnly ? 'Input-Only' : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || 'GPIO Matrix'
-                        ) : (
-                          '-'
-                        )}
+                        {pinDef
+                          ? [
+                              pinDef.capabilities.adc,
+                              pinDef.capabilities.touch ? 'Touch' : null,
+                              pinDef.capabilities.rtcWake ? 'RTC' : null,
+                              pinDef.capabilities.strapping ? 'Strapping' : null,
+                              pinDef.capabilities.inputOnly ? 'Input-Only' : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || 'GPIO Matrix'
+                          : '-'}
                       </td>
                       <td className="py-2.5 px-4">
                         {hasErr ? (

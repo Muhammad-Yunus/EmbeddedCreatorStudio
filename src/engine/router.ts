@@ -137,7 +137,8 @@ function pointOnSegment(p: Point, a: Point, b: Point): boolean {
 }
 
 /**
- * Finds solid T-junction dots where wire endpoints/bends meet another wire's segment.
+ * Finds solid T-junction dots where wire endpoints/bends meet another wire's segment
+ * within the SAME electrical net (never between unrelated crossing nets).
  */
 export function findJunctionDots(
   wires: SchematicWire[],
@@ -148,15 +149,45 @@ export function findJunctionDots(
     pts: buildWirePoints(w, compMap),
   }));
 
+  // Group wires into connected electrical nets by shared endpoints (compId:portId)
+  const parent = wires.map((_, idx) => idx);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const unite = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  const portToWire = new Map<string, number>();
+  wires.forEach((w, idx) => {
+    const fromKey = `${w.fromCompId}:${w.fromPortId}`;
+    const toKey = `${w.toCompId}:${w.toPortId}`;
+    for (const key of [fromKey, toKey]) {
+      const prev = portToWire.get(key);
+      if (prev !== undefined) {
+        unite(prev, idx);
+      } else {
+        portToWire.set(key, idx);
+      }
+    }
+  });
+
   const seen = new Set<string>();
   const dots: { x: number; y: number; color: string }[] = [];
 
   for (let i = 0; i < polylines.length; i++) {
     const a = polylines[i];
+    const netA = find(i);
     for (let j = 0; j < polylines.length; j++) {
-      if (i === j) continue;
+      if (i === j || netA !== find(j)) continue;
       const b = polylines[j];
-      // Check if any vertex of A lies strictly inside a segment of B
+      // Check if any vertex of A lies strictly inside a segment of B on the same net
       for (const pt of a.pts) {
         for (let k = 0; k < b.pts.length - 1; k++) {
           if (pointOnSegment(pt, b.pts[k], b.pts[k + 1])) {

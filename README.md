@@ -52,31 +52,31 @@
   <tr>
     <td width="50%">
       <strong>1. Mixed-Signal ADC + LEDC PWM + Filter</strong><br />
-      <img src="docs/screenshot-mixed-signal.jpg" alt="Mixed-Signal ADC PWM Filter" />
+      <img src="docs/screenshot-mixed-signal.png" alt="Mixed-Signal ADC PWM Filter" />
     </td>
     <td width="50%">
       <strong>2. Digital Timing, UART & SPI + GDMA</strong><br />
-      <img src="docs/screenshot-digital-comms.jpg" alt="Digital Timing UART SPI" />
+      <img src="docs/screenshot-digital-comms.png" alt="Digital Timing UART SPI" />
     </td>
   </tr>
   <tr>
     <td width="50%">
       <strong>3. Motor Control (MCPWM + QuadDec + Overcurrent ISR)</strong><br />
-      <img src="docs/screenshot-motor-control.jpg" alt="Motor Control Protection" />
+      <img src="docs/screenshot-motor-control.png" alt="Motor Control Protection" />
     </td>
     <td width="50%">
       <strong>4. ESP-DSP Audio Pipeline (I2S + GDMA + 1024-pt FFT + PID)</strong><br />
-      <img src="docs/screenshot-esp-dsp.jpg" alt="ESP-DSP Audio FFT PID" />
+      <img src="docs/screenshot-esp-dsp.png" alt="ESP-DSP Audio FFT PID" />
     </td>
   </tr>
   <tr>
     <td width="50%">
       <strong>5. CapSense Touch + 80 MHz RMT + ULP DeepSleep</strong><br />
-      <img src="docs/screenshot-capsense-rmt.jpg" alt="CapSense RMT DeepSleep" />
+      <img src="docs/screenshot-capsense-rmt.png" alt="CapSense RMT DeepSleep" />
     </td>
     <td width="50%">
       <strong>6. Off-Chip Thermistor Divider + AMux + ADC_SAR + Char LCD</strong><br />
-      <img src="docs/screenshot-thermistor-lcd.jpg" alt="Off-Chip Thermistor AMux LCD" />
+      <img src="docs/screenshot-thermistor-lcd.png" alt="Off-Chip Thermistor AMux LCD" />
     </td>
   </tr>
 </table>
@@ -103,7 +103,7 @@ embedded-creator-studio/
 │   ├── app-schematic-designer.png       # Live TopDesign schematic editor screenshot
 │   ├── app-pin-planner.png              # Live .cydwr QFN-48 Pin Planner screenshot
 │   ├── app-code-explorer.png            # Live PlatformIO C++ code explorer screenshot
-│   └── screenshot-*.jpg                 # Reference hardware template captures (6 presets)
+│   └── screenshot-*.png                 # Reference hardware template captures (6 presets)
 ├── src/
 │   ├── components/
 │   │   ├── BottomDrawer.tsx             # Output, Terminal, Problems (DRC) & Live Telemetry

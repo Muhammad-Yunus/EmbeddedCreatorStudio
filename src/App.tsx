@@ -33,8 +33,9 @@ import { RightSidebar } from './components/RightSidebar';
 import { PinPlannerView } from './components/PinPlannerView';
 import { CodeExplorerView } from './components/CodeExplorerView';
 import { BottomDrawer } from './components/BottomDrawer';
+import { WebSerialModal } from './components/WebSerialModal';
 
-const STORAGE_KEY = 'embedded_creator_studio_workspace_v1';
+const STORAGE_KEY = 'embedded_creator_studio_workspace_v2';
 
 const DEFAULT_BACKENDS: BackendInfo[] = [
   {
@@ -136,6 +137,10 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [examplesModalOpen, setExamplesModalOpen] = useState(false);
+  const [webSerialModalOpen, setWebSerialModalOpen] = useState(false);
+  const [compiledImages, setCompiledImages] = useState<
+    import('./types/psoc').FirmwareImageSegment[] | null
+  >(null);
   const [autoCodegen, setAutoCodegen] = useState(true);
 
   // Simulator & Web Serial state
@@ -461,6 +466,12 @@ export default function App() {
         setMeasuredMetrics(result.metrics);
       }
 
+      if (result.firmwareImages && result.firmwareImages.length > 0) {
+        setCompiledImages(result.firmwareImages);
+      } else {
+        setCompiledImages(null);
+      }
+
       if (result.success) {
         setBuildStatus('success');
         setSimRunning(true);
@@ -510,7 +521,7 @@ export default function App() {
     ]);
   };
 
-  const handleWebSerialFlash = async () => {
+  const handleToggleSerialMonitor = async () => {
     if (serialConnected && serialHandleRef.current) {
       await serialHandleRef.current.close();
       serialHandleRef.current = null;
@@ -545,6 +556,10 @@ export default function App() {
       const msg = err instanceof Error ? err.message : 'Port selection cancelled';
       setSerialLogs((prev) => [...prev, `[Web Serial] ${msg}`]);
     }
+  };
+
+  const handleWebSerialFlash = () => {
+    setWebSerialModalOpen(true);
   };
 
   const handleFocusProblem = (compId?: string) => {
@@ -617,6 +632,7 @@ export default function App() {
             <RightSidebar
               mcuId={targetMcu}
               components={components}
+              wires={wires}
               problems={problems}
               selectedCompId={selectedCompId}
               onSelectComp={setSelectedCompId}
@@ -631,6 +647,7 @@ export default function App() {
           <PinPlannerView
             mcuId={targetMcu}
             components={components}
+            wires={wires}
             problems={problems}
             selectedCompId={selectedCompId}
             onSelectComp={setSelectedCompId}
@@ -831,6 +848,22 @@ export default function App() {
           </div>
         </div>
       )}
+      <WebSerialModal
+        open={webSerialModalOpen}
+        onClose={() => setWebSerialModalOpen(false)}
+        projectName={projectName}
+        targetMcu={targetMcu}
+        selectedBackend={selectedBackend}
+        compiledImages={compiledImages}
+        serialConnected={serialConnected}
+        serialLogs={serialLogs}
+        onToggleMonitor={handleToggleSerialMonitor}
+        onSendSerial={(cmd) => {
+          serialHandleRef.current?.write(`${cmd}\n`);
+          setSerialLogs((prev) => [...prev, `> ${cmd}`]);
+        }}
+        onExportZip={handleExportZip}
+      />
     </div>
   );
 }

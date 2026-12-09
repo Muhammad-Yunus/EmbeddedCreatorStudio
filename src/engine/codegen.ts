@@ -29,6 +29,14 @@ function findConnectedPinGpio(
   components: SchematicComponent[],
   wires: SchematicWire[]
 ): number | null {
+  const originComp = components.find((x) => x.id === compId);
+  if (originComp?.pinMap && originComp.pinMap[portId] !== undefined) {
+    return originComp.pinMap[portId];
+  }
+  if (originComp?.type === 'DAC' && originComp.gpio !== undefined) {
+    return originComp.gpio;
+  }
+
   const visited = new Set<string>();
   const queue: { cid: string; pid: string }[] = [{ cid: compId, pid: portId }];
 
@@ -41,6 +49,19 @@ function findConnectedPinGpio(
     const c = components.find((x) => x.id === curr.cid);
     if (c && c.type === 'Pin' && c.gpio !== undefined) {
       return c.gpio;
+    }
+
+    // Traverse single-channel signal pass-through blocks
+    if (c) {
+      if (c.type === 'FIR_Filter' && curr.pid === 'in') {
+        queue.push({ cid: c.id, pid: 'out' });
+      } else if (c.type === 'Opamp' && (curr.pid === 'in_p' || curr.pid === 'in_n')) {
+        queue.push({ cid: c.id, pid: 'out' });
+      } else if (c.type === 'PGA' && curr.pid === 'vin') {
+        queue.push({ cid: c.id, pid: 'vout' });
+      } else if ((c.type === 'BUF' || c.type === 'Schmitt_Trigger') && curr.pid === 'a') {
+        queue.push({ cid: c.id, pid: 'y' });
+      }
     }
 
     for (const w of wires) {
@@ -1661,13 +1682,33 @@ monitor_speed = 115200${usbCdcFlag}${dspDep}
     .filter((c) => c.type === 'Pin' && c.gpio !== undefined)
     .sort((a, b) => (a.gpio ?? 0) - (b.gpio ?? 0));
 
-  const pinDefines = pinComps
-    .map((p) => {
+  const extraPinDefs: string[] = [];
+  for (const c of components) {
+    if (c.type !== 'Pin' && c.gpio !== undefined) {
+      const macro = sanitizeIdent(c.instanceName).toUpperCase();
+      extraPinDefs.push(
+        `#define CY_PIN_${macro}          ${c.gpio}\n#define CY_PIN_${macro}_GPIO_NUM ((gpio_num_t)${c.gpio}) /* ${c.type} direct GPIO */`
+      );
+    }
+    if (c.pinMap) {
+      for (const [portKey, gVal] of Object.entries(c.pinMap)) {
+        if (gVal === undefined) continue;
+        const macro = sanitizeIdent(`${c.instanceName}_${portKey}`).toUpperCase();
+        extraPinDefs.push(
+          `#define CY_PIN_${macro}          ${gVal}\n#define CY_PIN_${macro}_GPIO_NUM ((gpio_num_t)${gVal}) /* ${c.instanceName}.${portKey} */`
+        );
+      }
+    }
+  }
+
+  const pinDefines = [
+    ...pinComps.map((p) => {
       const macro = sanitizeIdent(p.instanceName).toUpperCase();
       return `#define CY_PIN_${macro}          ${p.gpio}
 #define CY_PIN_${macro}_GPIO_NUM ((gpio_num_t)${p.gpio}) /* ${p.params.direction ?? 'Output'} */`;
-    })
-    .join('\n');
+    }),
+    ...extraPinDefs,
+  ].join('\n');
 
   const cyPinsH = `#pragma once
 #ifndef CY_PINS_H
@@ -1782,15 +1823,48 @@ void TopDesign_Update(void);
     ].includes(c.type)
   );
 
+  const resolveDigitalInputExpr = (
+    src: { comp: SchematicComponent; portId: string } | null
+  ): string => {
+    if (!src) return '0U';
+    const sid = sanitizeIdent(src.comp.instanceName);
+    if (src.comp.type === 'Pin' && src.comp.gpio !== undefined) {
+      return `((uint8_t)(gpio_get_level((gpio_num_t)CY_PIN_${sid.toUpperCase()}) & 1U))`;
+    }
+    if (src.comp.type === 'Control_Reg') {
+      const bitIdx = src.portId === 'control_2' ? 2 : src.portId === 'control_1' ? 1 : 0;
+      return `((${sid}_Read() >> ${bitIdx}) & 1U)`;
+    }
+    if (src.comp.type === 'Clock') {
+      return `((uint8_t)(${sid}_GetTicks() & 1U))`;
+    }
+    if (src.comp.type === 'CapSense') {
+      return `(${sid}_IsTouched() ? 1U : 0U)`;
+    }
+    if (src.comp.type === 'Comparator') {
+      return `(${sid}_GetCompare() ? 1U : 0U)`;
+    }
+    if (src.comp.type === 'PWM') {
+      return `(${sid}_ReadCompare() > 0U ? 1U : 0U)`;
+    }
+    if (src.comp.type === 'Pulse_Gen') {
+      return `(${sid}_IsActive() ? 1U : 0U)`;
+    }
+    if (
+      ['AND', 'OR', 'XOR', 'NOT', 'NAND', 'NOR', 'XNOR', 'BUF', 'Schmitt_Trigger', 'LUT'].includes(
+        src.comp.type
+      )
+    ) {
+      return `net_${sid}`;
+    }
+    return '1U';
+  };
+
   for (const g of gates) {
     const gid = sanitizeIdent(g.instanceName);
     if (g.type === 'NOT' || g.type === 'BUF' || g.type === 'Schmitt_Trigger') {
       const srcA = findUpstreamSource(g.id, 'a', wires, components);
-      const exprA = srcA
-        ? srcA.comp.type === 'Control_Reg'
-          ? `((${sanitizeIdent(srcA.comp.instanceName)}_Read() >> 0) & 1U)`
-          : '1U'
-        : '0U';
+      const exprA = resolveDigitalInputExpr(srcA);
       const outExpr = g.type === 'NOT' ? `(${exprA}) ? 0U : 1U` : `(${exprA}) ? 1U : 0U`;
       logicSteps.push(`    uint8_t net_${gid} = ${outExpr}; (void)net_${gid};`);
     } else if (['AND', 'OR', 'XOR', 'NAND', 'NOR', 'XNOR'].includes(g.type)) {
@@ -1803,36 +1877,49 @@ void TopDesign_Update(void);
       const isInv = g.type === 'NAND' || g.type === 'NOR' || g.type === 'XNOR';
       const srcA = findUpstreamSource(g.id, 'a', wires, components);
       const srcB = findUpstreamSource(g.id, 'b', wires, components);
-      const exprA =
-        srcA?.comp.type === 'Control_Reg'
-          ? `((${sanitizeIdent(srcA.comp.instanceName)}_Read() & 1U))`
-          : '1U';
-      const exprB =
-        srcB?.comp.type === 'Clock'
-          ? `((${sanitizeIdent(srcB.comp.instanceName)}_GetTicks() & 1U))`
-          : '1U';
+      const exprA = resolveDigitalInputExpr(srcA);
+      const exprB = resolveDigitalInputExpr(srcB);
       const rawExpr = `(${exprA} ${baseOp} ${exprB}) & 1U`;
       logicSteps.push(
         `    uint8_t net_${gid} = (uint8_t)(${isInv ? `(${rawExpr}) ^ 1U` : rawExpr}); (void)net_${gid};`
       );
     } else if (g.type === 'SR_Latch') {
       const initQ = Number(g.params.initQ ?? 0);
-      logicSteps.push(`    static uint8_t lat_${gid} = ${initQ}U; (void)lat_${gid};`);
+      const srcS = findUpstreamSource(g.id, 's', wires, components);
+      const srcR = findUpstreamSource(g.id, 'r', wires, components);
+      logicSteps.push(`    static uint8_t lat_${gid} = ${initQ}U;`);
+      if (srcS) logicSteps.push(`    if (${resolveDigitalInputExpr(srcS)}) lat_${gid} = 1U;`);
+      if (srcR) logicSteps.push(`    if (${resolveDigitalInputExpr(srcR)}) lat_${gid} = 0U;`);
+      logicSteps.push(`    uint8_t net_${gid} = lat_${gid}; (void)net_${gid};`);
     } else if (g.type === 'Demux') {
       const sel = Number(g.params.defaultSel ?? 0);
       logicSteps.push(`    uint8_t demux_${gid}_ch = ${sel}U; (void)demux_${gid}_ch;`);
     } else if (g.type === 'LUT') {
       const src0 = findUpstreamSource(g.id, 'in0', wires, components);
       const src1 = findUpstreamSource(g.id, 'in1', wires, components);
-      const e0 =
-        src0?.comp.type === 'CapSense'
-          ? `${sanitizeIdent(src0.comp.instanceName)}_IsTouched()`
-          : 'false';
-      const e1 =
-        src1?.comp.type === 'CapSense'
-          ? `${sanitizeIdent(src1.comp.instanceName)}_IsTouched()`
-          : 'false';
+      const e0 = src0 ? `(${resolveDigitalInputExpr(src0)} != 0U)` : 'false';
+      const e1 = src1 ? `(${resolveDigitalInputExpr(src1)} != 0U)` : 'false';
       logicSteps.push(`    uint8_t net_${gid} = ${gid}_Eval(${e0}, ${e1}, false); (void)net_${gid};`);
+    }
+  }
+
+  // Drive physical Output Pins wired from combinational/sequential logic nets
+  for (const outPin of pinComps) {
+    const dir = String(outPin.params.direction ?? 'Output');
+    if (dir !== 'Output' && dir !== 'Bidirectional') continue;
+    const src =
+      findUpstreamSource(outPin.id, 'sig', wires, components) ??
+      findUpstreamSource(outPin.id, 'sig_r', wires, components);
+    if (
+      src &&
+      ['AND', 'OR', 'XOR', 'NOT', 'NAND', 'NOR', 'XNOR', 'BUF', 'Schmitt_Trigger', 'SR_Latch', 'LUT', 'Control_Reg'].includes(
+        src.comp.type
+      )
+    ) {
+      const outMacro = `CY_PIN_${sanitizeIdent(outPin.instanceName).toUpperCase()}`;
+      logicSteps.push(
+        `    gpio_set_level((gpio_num_t)${outMacro}, (uint32_t)${resolveDigitalInputExpr(src)});`
+      );
     }
   }
 
@@ -1844,9 +1931,14 @@ void TopDesign_Update(void);
         ? `net_${sanitizeIdent(s0.comp.instanceName)}`
         : s0.comp.type === 'PWM'
         ? `(${sanitizeIdent(s0.comp.instanceName)}_ReadCompare() > 0U ? 1U : 0U)`
-        : '1U'
+        : resolveDigitalInputExpr(s0)
       : '0U';
     logicSteps.push(`    ${sid}_Latch((uint8_t)(${bit0Expr}));`);
+  }
+
+  // Feed any active Watchdog block every TopDesign_Update() cycle
+  for (const wdt of components.filter((c) => c.type === 'Watchdog')) {
+    logicSteps.push(`    ${sanitizeIdent(wdt.instanceName)}_Feed();`);
   }
 
   if (logicSteps.length === 0 && ctrlRegs.length > 0) {
@@ -1884,23 +1976,43 @@ ${logicSteps.join('\n') || '    /* Pure hardware peripheral pipeline */'}
 
   // 5. src/main.cpp
   const hasPwm = generatedModules.find((m) => m.comp.type === 'PWM');
+  const hasDac = generatedModules.find((m) => m.comp.type === 'DAC');
   const hasAdc = generatedModules.find(
     (m) => m.comp.type === 'ADC_DelSig' || m.comp.type === 'ADC_SAR'
   );
+  const hasFilter = generatedModules.find((m) => m.comp.type === 'FIR_Filter');
+  const hasPid = generatedModules.find((m) => m.comp.type === 'PID_Ctrl');
   const hasLcd = generatedModules.find((m) => m.comp.type === 'Char_LCD');
   const hasTherm = generatedModules.find((m) => m.comp.type === 'Thermistor');
+
+  const signalVar = hasAdc ? 'volts' : '1.65f';
+  const filteredExpr = hasFilter ? `${hasFilter.id}_ProcessSample(${signalVar})` : signalVar;
 
   const defaultLoop =
     existingUserLoopBody ??
     `    TopDesign_Update();
-${hasAdc ? `    float volts = ${hasAdc.id}_ReadVolts();\n${!hasPwm && !hasTherm ? '    (void)volts;\n' : ''}` : ''}${
-      hasPwm && hasAdc
-        ? `    ${hasPwm.id}_WriteDutyPercent((volts / 3.3f) * 100.0f);\n`
+${hasAdc ? `    float volts = ${hasAdc.id}_ReadVolts();\n` : ''}${
+      hasFilter ? `    float filtered = ${filteredExpr};\n` : ''
+    }${
+      hasPid
+        ? `    float pid_out = ${hasPid.id}_Step(1.65f, ${hasFilter ? 'filtered' : signalVar}, 0.02f);\n    (void)pid_out;\n`
+        : ''
+    }${
+      hasPwm && (hasAdc || hasFilter)
+        ? `    ${hasPwm.id}_WriteDutyPercent((${hasFilter ? 'filtered' : 'volts'} / 3.3f) * 100.0f);\n`
         : hasPwm
         ? `    ${hasPwm.id}_WriteDutyPercent(50.0f);\n`
         : ''
+    }${
+      hasDac
+        ? `    ${hasDac.id}_WriteVolts(${hasFilter ? 'filtered' : hasAdc ? 'volts' : '1.65f'});\n`
+        : ''
     }${hasTherm && hasAdc ? `    float tempC = ${hasTherm.id}_GetTempC(volts, 3.3f);\n    (void)tempC;\n` : ''}${
-      hasLcd ? `    ${hasLcd.id}_Position(0, 0);\n    ${hasLcd.id}_PrintString("${projectName}");\n` : ''
+      !hasPwm && !hasDac && !hasTherm && hasAdc && !hasFilter && !hasPid ? '    (void)volts;\n' : ''
+    }${!hasPwm && !hasDac && !hasPid && hasFilter ? '    (void)filtered;\n' : ''}${
+      hasLcd
+        ? `    ${hasLcd.id}_Position(0, 0);\n    ${hasLcd.id}_PrintString("${projectName}");\n`
+        : ''
     }    delay(20);`;
 
   const mainCpp = `#include <Arduino.h>
