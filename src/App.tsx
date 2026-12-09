@@ -745,7 +745,7 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700">
                         <Sparkles className="w-3 h-3" />
-                        Example {i + 1}
+                        Example {i + 1} · {MCU_TARGETS[ex.targetMcu].shortLabel}
                       </span>
                       {isActive && <Check className="w-4 h-4 text-blue-600" />}
                     </div>

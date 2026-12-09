@@ -103,18 +103,17 @@ export function runElectricalDrc(
         );
 
       if (isAnalogPin) {
-        if (!pinDef.capabilities.adc) {
-          // Only warn if connected directly to ADC/PGA/CapSense
-          const connectedToAdcOrCap = wires.some((w) => {
-            if (w.fromCompId !== comp.id && w.toCompId !== comp.id) return false;
-            const otherId = w.fromCompId === comp.id ? w.toCompId : w.fromCompId;
-            const other = components.find((c) => c.id === otherId);
-            return (
-              other &&
-              ['ADC_DelSig', 'ADC_SAR', 'PGA', 'CapSense'].includes(other.type)
-            );
-          });
+        const connectedToAdcOrCap = wires.some((w) => {
+          if (w.fromCompId !== comp.id && w.toCompId !== comp.id) return false;
+          const otherId = w.fromCompId === comp.id ? w.toCompId : w.fromCompId;
+          const other = components.find((c) => c.id === otherId);
+          return (
+            other &&
+            ['ADC_DelSig', 'ADC_SAR', 'PGA', 'CapSense'].includes(other.type)
+          );
+        });
 
+        if (!pinDef.capabilities.adc) {
           if (connectedToAdcOrCap) {
             problems.push({
               id: `drc_noadc_${comp.id}`,
@@ -126,7 +125,11 @@ export function runElectricalDrc(
               suggestion: `Assign ${comp.instanceName} to an ADC1-capable GPIO.`,
             });
           }
-        } else if (pinDef.capabilities.adc === 'ADC2') {
+        } else if (
+          pinDef.capabilities.adc === 'ADC2' &&
+          (dir === 'Analog' || connectedToAdcOrCap) &&
+          !(pinDef.capabilities.dac && dir === 'Output')
+        ) {
           problems.push({
             id: `drc_adc2_${comp.id}`,
             severity: 'warning',

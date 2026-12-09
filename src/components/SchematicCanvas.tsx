@@ -640,7 +640,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         {[
           { id: 'catalog' as const, icon: LayoutGrid, title: 'Component Catalog' },
           { id: 'explorer' as const, icon: FolderOpen, title: 'Workspace Explorer' },
-          { id: 'examples' as const, icon: Cpu, title: 'Example Schematics (6 Presets)' },
+          { id: 'examples' as const, icon: Cpu, title: 'Example Schematics (9 Presets)' },
           { id: 'dsp_logic' as const, icon: Sliders, title: 'ESP-DSP & Logic Primitives' },
           { id: 'settings' as const, icon: Settings, title: 'Settings' },
         ].map((item) => {

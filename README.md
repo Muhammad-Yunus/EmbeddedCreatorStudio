@@ -44,7 +44,7 @@
 </table>
 
 <details>
-<summary><strong>Reference Hardware Templates Gallery (6 Pre-Loaded TopDesign Schematics)</strong></summary>
+<summary><strong>Reference Hardware Templates Gallery (9 Pre-Loaded TopDesign Schematics)</strong></summary>
 
 <br />
 
@@ -79,6 +79,22 @@
       <img src="docs/screenshot-thermistor-lcd.png" alt="Off-Chip Thermistor AMux LCD" />
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <strong>7. CAN / TWAI Bus & Safety Watchdog (ESP32-S3)</strong><br />
+      <img src="docs/screenshot-can-watchdog.png" alt="CAN TWAI Bus and Safety Watchdog" />
+    </td>
+    <td width="50%">
+      <strong>8. Native 8-bit VDAC + LC Filter & Schmitt (ESP32)</strong><br />
+      <img src="docs/screenshot-dac-waveform.png" alt="ESP32 Native 8-bit VDAC LC Filter Schmitt" />
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <strong>9. ESP32-C6 RISC-V Multi-Gate Sensor Matrix + I2C & UART</strong><br />
+      <img src="docs/screenshot-c6-smart-node.png" alt="ESP32-C6 RISC-V Logic and Sensor Node" />
+    </td>
+  </tr>
 </table>
 
 </details>
@@ -103,7 +119,7 @@ embedded-creator-studio/
 │   ├── app-schematic-designer.png       # Live TopDesign schematic editor screenshot
 │   ├── app-pin-planner.png              # Live .cydwr QFN-48 Pin Planner screenshot
 │   ├── app-code-explorer.png            # Live PlatformIO C++ code explorer screenshot
-│   └── screenshot-*.png                 # Reference hardware template captures (6 presets)
+│   └── screenshot-*.png                 # Reference hardware template captures (9 presets)
 ├── src/
 │   ├── components/
 │   │   ├── BottomDrawer.tsx             # Output, Terminal, Problems (DRC) & Live Telemetry
@@ -117,7 +133,7 @@ embedded-creator-studio/
 │   │   └── TopBar.tsx                   # Header bar (MCU switcher, views, build backend)
 │   ├── data/
 │   │   ├── componentCatalog.ts          # 57 hardware blocks, ports, params & ESP-IDF drivers
-│   │   ├── examples.ts                  # 6 pre-loaded TopDesign reference schematics
+│   │   ├── examples.ts                  # 9 pre-loaded TopDesign reference schematics
 │   │   └── mcuTargets.ts                # ESP32-S3, ESP32-C6 & ESP32 pinout & ADC matrices
 │   ├── engine/
 │   │   ├── codegen.ts                   # Deterministic Netlist-to-C++ PlatformIO/IDF compiler
